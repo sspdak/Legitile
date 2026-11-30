@@ -83,7 +83,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
                         </button>
 
-                        <span id="countdownTitle" class="text-[10px] font-black uppercase tracking-[0.2em] text-orange-400 mb-2 z-10">Countdown to Sine Die</span>
+                        <span id="countdownTitle" class="text-[10px] font-black uppercase tracking-[0.2em] text-orange-400 mb-2 z-10">Countdown to Session Start</span>
                         <div class="text-5xl font-black text-white leading-none tracking-tighter z-10" id="countdownDays">--</div>
                         <span class="text-xs font-bold text-blue-200 mt-1 z-10">Days Remaining</span>
                     </div>
@@ -98,7 +98,7 @@
                             <span class="text-[9px] font-bold text-gray-400" id="scheduleDateLabel"></span>
                         </div>
                         <div class="flex-1 overflow-y-auto p-3 space-y-2 bg-gray-50/50" id="dashTimelineContainer">
-                            </div>
+                        </div>
                     </div>
                     
                     <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col overflow-hidden flex-[2] min-h-[250px] lg:min-h-0">
@@ -124,9 +124,9 @@
             <div class="space-y-4">
                 <div>
                     <label class="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1">Display Mode</label>
-                    <select id="cdMode" class="w-full border-2 border-gray-200 p-3 rounded-lg outline-none focus:border-[#002e5d] font-bold text-gray-700">
-                        <option value="sinedie">Countdown to Sine Die</option>
+                    <select id="cdMode" onchange="onCdModeChange(this.value)" class="w-full border-2 border-gray-200 p-3 rounded-lg outline-none focus:border-[#002e5d] font-bold text-gray-700">
                         <option value="start">Countdown to Session Start</option>
+                        <option value="sinedie">Countdown to Sine Die</option>
                     </select>
                 </div>
                 
@@ -149,12 +149,39 @@
     const workerBaseUrl = "https://misty-credit-9e6a.ewing-jacob.workers.dev";
     const authHeaders = { 'Authorization': `Bearer ${localStorage.getItem('jwt_token')}`, 'Content-Type': 'application/json' };
 
-    let currentCdMode = 'sinedie';
-    let currentCdDate = '2026-03-12';
+    let currentCdMode = 'start';
+    let currentCdDate = '2027-01-11';
     let radarBills = []; 
     let dashSortables = [];
     let dashExpandedTasks = new Set();
     let lastFetchedTodos = [];
+
+    function escapeHtml(str) {
+        return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    function getLocalDateStr(date = new Date()) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    function getActiveBiennium(date = new Date()) {
+        const year = date.getFullYear();
+        const month = date.getMonth();
+        if (year % 2 === 1) return `${year}-${String((year + 1) % 100).padStart(2, '0')}`;
+        if (month === 11) {
+            const nextOdd = year + 1;
+            return `${nextOdd}-${String((nextOdd + 1) % 100).padStart(2, '0')}`;
+        }
+        return `${year - 1}-${String(year % 100).padStart(2, '0')}`;
+    }
 
     const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
     document.getElementById('currentDateDisplay').innerText = new Date().toLocaleDateString('en-US', dateOptions);
@@ -168,6 +195,8 @@
             if (!response.ok) throw new Error("Sidebar failed to load.");
             const html = await response.text();
             document.getElementById('sidebar-container').innerHTML = html;
+            const emailEl = document.getElementById('userEmailDisplay');
+            if (emailEl) emailEl.innerText = localStorage.getItem('user_email') || 'Staff';
             updateNavHighlight();
         } catch (error) { console.error(error); }
     }
@@ -203,7 +232,7 @@
     let refreshTimer;
 
     window.onload = async () => {
-        document.getElementById('dashOtDate').valueAsDate = new Date();
+        document.getElementById('dashOtDate').value = getLocalDateStr();
         buildDashboardTimeline();
         await loadSidebar(); 
         await fetchUserProfile();
@@ -234,11 +263,20 @@
             const res = await fetch(`${workerBaseUrl}/preferences`, { headers: authHeaders });
             if (res.ok) {
                 const data = await res.json();
-                currentCdMode = data.cd_mode || 'sinedie';
-                currentCdDate = data.cd_date || '2026-03-12';
+                currentCdMode = data.cd_mode || 'start';
+                currentCdDate = data.cd_date || (currentCdMode === 'sinedie' ? '2027-04-25' : '2027-01-11');
             }
         } catch(e) { console.warn("Could not load preferences, using defaults"); }
         calculateCountdown();
+    }
+
+    function onCdModeChange(mode) {
+        const dateInput = document.getElementById('cdDate');
+        if (mode === 'start' && (dateInput.value === '2026-03-12' || dateInput.value === '2027-04-25')) {
+            dateInput.value = '2027-01-11';
+        } else if (mode === 'sinedie' && (dateInput.value === '2027-01-11' || dateInput.value === '2026-03-12')) {
+            dateInput.value = '2027-04-25';
+        }
     }
 
     function calculateCountdown() {
@@ -295,12 +333,16 @@
 
     async function fetchRadar() {
         try {
-            const res = await fetch(`${workerBaseUrl}/my-workspace`, { headers: authHeaders });
+            const activeBiennium = getActiveBiennium();
+            const res = await fetch(`${workerBaseUrl}/my-workspace?biennium=${encodeURIComponent(activeBiennium)}&t=${Date.now()}`, { 
+                headers: authHeaders,
+                cache: 'no-store'
+            });
             const bills = await res.json();
             const grid = document.getElementById('recentUpdatesGrid');
             grid.innerHTML = '';
 
-            if (bills.length === 0) {
+            if (!Array.isArray(bills) || bills.length === 0) {
                 grid.innerHTML = '<div class="text-gray-400 text-xs italic">Workspace is empty.</div>';
                 radarBills = [];
                 return;
@@ -324,9 +366,9 @@
             alertedBills.forEach(item => {
                 const isDead = item.status === 'Dead';
                 const parsedTasks = safeJSONParse(item.task_progress, {});
-                const alertMsg = parsedTasks._sys_alert;
+                const alertMsg = escapeHtml(parsedTasks._sys_alert || "Update");
 
-                const content = `<span class="text-xs font-black text-red-500 block mb-1 uppercase tracking-wider">${alertMsg}</span><span class="text-sm font-bold text-gray-500 line-clamp-1">${item.short_desc}</span>`;
+                const content = `<span class="text-xs font-black text-red-500 block mb-1 uppercase tracking-wider">${alertMsg}</span><span class="text-sm font-bold text-gray-500 line-clamp-1">${escapeHtml(item.short_desc)}</span>`;
                 const dot = `<div class="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full border-2 border-white animate-pulse"></div>`;
 
                 grid.innerHTML += `
@@ -338,8 +380,8 @@
                         </button>
 
                         <div class="flex justify-between items-start mb-2">
-                            <span class="text-base font-black text-[#002e5d] leading-tight">${item.bill_number}</span>
-                            <span class="text-[9px] font-black uppercase px-2 py-0.5 rounded ${isDead ? 'bg-gray-200 text-gray-600' : 'bg-orange-100 text-orange-800'}">${item.status}</span>
+                            <span class="text-base font-black text-[#002e5d] leading-tight">${escapeHtml(item.bill_number)}</span>
+                            <span class="text-[9px] font-black uppercase px-2 py-0.5 rounded ${isDead ? 'bg-gray-200 text-gray-600' : 'bg-orange-100 text-orange-800'}">${escapeHtml(item.status)}</span>
                         </div>
                         <div class="pr-4">${content}</div>
                     </div>`;
@@ -445,7 +487,7 @@
         }));
 
         const container = document.getElementById('dashTodos');
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = getLocalDateStr();
         let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
         let todaySchedule = schedule[todayStr] || {};
 
@@ -481,8 +523,8 @@
 
             let dueBadge = '';
             if (task.due_date) {
-                const isOverdue = new Date(task.due_date) < new Date(new Date().setHours(0,0,0,0));
-                dueBadge = `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${isOverdue ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-500'}">${task.due_date}</span>`;
+                const isOverdue = task.due_date < todayStr;
+                dueBadge = `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${isOverdue ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-500'}">${escapeHtml(task.due_date)}</span>`;
             }
 
             let subtaskToggleHtml = '';
@@ -500,7 +542,7 @@
                     <div class="flex items-center gap-2 group bg-white border border-gray-100 p-1.5 rounded shadow-sm" data-id="${sub.id}" data-is-subtask="true" data-parent-id="${task.id}">
                         <div class="drag-handle cursor-grab text-gray-300 hover:text-gray-500 shrink-0"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 16 16"><path d="M4 4h2v2H4zm0 5h2v2H4zm0 5h2v2H4zm5-10h2v2H9zm0 5h2v2H9zm0 5h2v2H9z"/></svg></div>
                         <input type="checkbox" onchange="toggleDashSubtask('${task.id}', '${sub.id}')" class="h-3 w-3 text-[#002e5d] rounded cursor-pointer shrink-0">
-                        <span class="text-[11px] font-bold text-gray-600 truncate">${sub.text}</span>
+                        <span class="text-[11px] font-bold text-gray-600 truncate">${escapeHtml(sub.text)}</span>
                     </div>
                 `).join('');
             }
@@ -519,7 +561,7 @@
                     </div>
                     <input type="checkbox" onchange="toggleTodo('${task.id}', this.checked)" class="mt-0.5 w-3.5 h-3.5 cursor-pointer accent-[#002e5d] shrink-0">
                     <div class="flex-1 min-w-0">
-                        <div class="text-[13px] font-bold text-gray-700 leading-tight">${task.text}</div>
+                        <div class="text-[13px] font-bold text-gray-700 leading-tight">${escapeHtml(task.text)}</div>
                         <div class="flex items-center gap-2 mt-0.5">
                             ${dueBadge}
                             ${subtaskToggleHtml}
@@ -552,8 +594,8 @@
                     </div>
                     <input type="checkbox" onchange="toggleDashSubtask('${task.id}', '${sub.id}')" class="h-3 w-3 text-[#002e5d] rounded cursor-pointer shrink-0">
                     <div class="flex-1 flex flex-col min-w-0">
-                        <span class="text-[8px] font-black uppercase text-gray-400 tracking-widest leading-none mb-0.5 truncate">Sub: ${task.text.substring(0,20)}</span>
-                        <span class="text-[11px] font-bold text-gray-800 leading-tight truncate">${sub.text}</span>
+                        <span class="text-[8px] font-black uppercase text-gray-400 tracking-widest leading-none mb-0.5 truncate">Sub: ${escapeHtml(task.text.substring(0,20))}</span>
+                        <span class="text-[11px] font-bold text-gray-800 leading-tight truncate">${escapeHtml(sub.text)}</span>
                     </div>
                 `;
                 document.getElementById(`dash-block-${todaySchedule[sub.id]}`).appendChild(subDiv);
@@ -580,7 +622,7 @@
                 const toEl = evt.to;
                 const id = el.getAttribute('data-id');
 
-                const todayStr = new Date().toISOString().split('T')[0];
+                const todayStr = getLocalDateStr();
                 let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
                 if (!schedule[todayStr]) schedule[todayStr] = {};
 
@@ -623,7 +665,7 @@
 
     async function toggleTodo(id, isCompleted) {
         if (isCompleted) {
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = getLocalDateStr();
             let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
             if (schedule[todayStr] && schedule[todayStr][id]) {
                 delete schedule[todayStr][id];
@@ -646,7 +688,7 @@
         subtask.completed = !subtask.completed;
         
         if (subtask.completed) {
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = getLocalDateStr();
             let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
             if (schedule[todayStr] && schedule[todayStr][subtaskId]) {
                 delete schedule[todayStr][subtaskId];
@@ -698,7 +740,7 @@
                     <tr class="hover:bg-gray-50 transition">
                         <td class="p-2.5 w-14 text-[9px] font-bold text-gray-500 whitespace-nowrap border-b border-gray-50">${formattedDate}</td>
                         <td class="p-2.5 w-10 text-xs font-black text-[#002e5d] border-b border-gray-50">${parseFloat(record.hours).toFixed(2)}</td>
-                        <td class="p-2.5 text-[10px] font-bold text-gray-600 truncate max-w-[100px] border-b border-gray-50">${record.description || '<span class="italic opacity-50">No desc</span>'}</td>
+                        <td class="p-2.5 text-[10px] font-bold text-gray-600 truncate max-w-[100px] border-b border-gray-50">${record.description ? escapeHtml(record.description) : '<span class="italic opacity-50">No desc</span>'}</td>
                     </tr>`;
             }).join('');
         } catch (e) {
