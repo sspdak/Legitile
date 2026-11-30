@@ -23,7 +23,7 @@
                 <h1 class="text-2xl font-black text-gray-800 uppercase tracking-tight">Overtime Tracker</h1>
                 <p class="text-xs text-gray-500 font-bold mt-1 mb-3">Log and monitor your extra session hours.</p>
                 <select onchange="setYear(this.value)" id="yearSelect" class="bg-white border border-gray-200 text-gray-700 font-black uppercase text-[10px] rounded-lg px-3 py-2 outline-none focus:border-blue-500 transition shadow-sm cursor-pointer hover:bg-gray-50">
-                    </select>
+                </select>
             </div>
             <div class="text-left sm:text-right">
                 <div class="text-[10px] uppercase font-black text-gray-400 tracking-wider">Session Total</div>
@@ -82,18 +82,34 @@
             'Authorization': `Bearer ${localStorage.getItem('jwt_token')}`, 
             'Content-Type': 'application/json' 
         };
-        
-        let otRecords = [];
-        let currentYear = getSessionYear(new Date().toISOString().split('T')[0]);
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function getLocalDateStr(date = new Date()) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
 
         // Helper to determine the session year based on Q4 start
         function getSessionYear(dateString) {
             const parts = dateString.split('-');
-            const year = parseInt(parts[0]);
-            const month = parseInt(parts[1]);
+            const year = parseInt(parts[0], 10);
+            const month = parseInt(parts[1], 10);
             // If Oct, Nov, Dec, it counts toward next year's session
             return month >= 10 ? (year + 1).toString() : year.toString();
         }
+        
+        let otRecords = [];
+        let currentYear = getSessionYear(getLocalDateStr());
 
         async function loadSidebar() {
             try {
@@ -120,10 +136,10 @@
         function populateYears() {
             const select = document.getElementById('yearSelect');
             const startYear = 2025; 
-            const maxYear = Math.max(parseInt(getSessionYear(new Date().toISOString().split('T')[0])), parseInt(currentYear)) + 1;
+            const maxYear = Math.max(parseInt(getSessionYear(getLocalDateStr()), 10), parseInt(currentYear, 10)) + 1;
             
             let html = '';
-            for(let y = maxYear; y >= startYear; y--) {
+            for (let y = maxYear; y >= startYear; y--) {
                 html += `<option value="${y}" ${y.toString() === currentYear ? 'selected' : ''}>${y} Session</option>`;
             }
             select.innerHTML = html;
@@ -134,17 +150,16 @@
             fetchOvertime(); 
         }
 
-        document.getElementById('otDate').valueAsDate = new Date();
+        document.getElementById('otDate').value = getLocalDateStr();
 
         async function fetchOvertime() {
             try {
-                // Changed parameter to 'session_year' to distinguish backend logic
                 const res = await fetch(`${workerBaseUrl}/overtime?session_year=${currentYear}`, { headers: authHeaders });
                 if (!res.ok) throw new Error("Failed to fetch data.");
                 otRecords = await res.json();
                 renderOvertime();
             } catch (e) {
-                document.getElementById('overtimeGrid').innerHTML = `<tr><td colspan="4" class="text-center text-red-500 text-sm font-bold py-10">Error loading records: ${e.message}</td></tr>`;
+                document.getElementById('overtimeGrid').innerHTML = `<tr><td colspan="4" class="text-center text-red-500 text-sm font-bold py-10">Error loading records: ${escapeHtml(e.message)}</td></tr>`;
             }
         }
 
@@ -156,7 +171,7 @@
             let totalHours = 0;
 
             if (otRecords.length === 0) {
-                grid.innerHTML = `<tr><td colspan="4" class="text-center text-gray-400 text-sm font-bold italic py-10">No overtime logged for the ${currentYear} session.</td></tr>`;
+                grid.innerHTML = `<tr><td colspan="4" class="text-center text-gray-400 text-sm font-bold italic py-10">No overtime logged for the ${escapeHtml(currentYear)} session.</td></tr>`;
                 totalDisplay.innerHTML = `0.0 <span class="text-sm text-gray-500">hrs</span>`;
                 return;
             }
@@ -177,10 +192,10 @@
                 tr.innerHTML = `
                     <td class="p-4 font-bold text-gray-700 whitespace-nowrap">${formattedDate}</td>
                     <td class="p-4 font-black text-[#002e5d] text-base">${parseFloat(record.hours).toFixed(2)}</td>
-                    <td class="p-4 text-gray-600">${record.description || '<span class="italic text-gray-400">No description</span>'}</td>
+                    <td class="p-4 text-gray-600">${record.description ? escapeHtml(record.description) : '<span class="italic text-gray-400">No description</span>'}</td>
                     <td class="p-4 text-right">
-                        <button onclick="deleteOvertime('${record.id}')" class="text-gray-300 hover:text-red-500 p-1.5 rounded transition-colors" title="Delete record">
-                            <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        <button onclick="deleteOvertime('${escapeHtml(record.id)}')" class="text-gray-300 hover:text-red-500 p-1.5 rounded transition-colors" title="Delete record">
+                            <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A22 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                         </button>
                     </td>
                 `;
@@ -195,7 +210,7 @@
             const hoursInput = document.getElementById('otHours').value;
             const descInput = document.getElementById('otDesc').value.trim();
             
-            if (!dateInput || !hoursInput || hoursInput <= 0) {
+            if (!dateInput || !hoursInput || parseFloat(hoursInput) <= 0) {
                 alert("Please enter a valid date and hours.");
                 return;
             }
@@ -214,7 +229,7 @@
             const recordSession = getSessionYear(dateInput);
             if (recordSession === currentYear) {
                 otRecords.unshift(newRecord);
-                otRecords.sort((a, b) => new Date(b.work_date) - new Date(a.work_date));
+                otRecords.sort((a, b) => b.work_date.localeCompare(a.work_date));
                 renderOvertime();
             } else {
                 setYear(recordSession);
@@ -225,18 +240,25 @@
             document.getElementById('otDesc').value = '';
             document.getElementById('otDate').focus();
 
-            await fetch(`${workerBaseUrl}/overtime`, {
-                method: 'POST',
-                headers: authHeaders,
-                body: JSON.stringify({ 
-                    action: 'add', 
-                    id: recordId, 
-                    work_date: newRecord.work_date, 
-                    hours: newRecord.hours, 
-                    description: newRecord.description, 
-                    created_at: newRecord.created_at
-                })
-            });
+            try {
+                const res = await fetch(`${workerBaseUrl}/overtime`, {
+                    method: 'POST',
+                    headers: authHeaders,
+                    body: JSON.stringify({ 
+                        action: 'add', 
+                        id: recordId, 
+                        work_date: newRecord.work_date, 
+                        hours: newRecord.hours, 
+                        description: newRecord.description, 
+                        created_at: newRecord.created_at
+                    })
+                });
+                if (!res.ok) throw new Error();
+                fetchOvertime();
+            } catch (e) {
+                alert("Failed to save overtime record.");
+                fetchOvertime();
+            }
         }
 
         async function deleteOvertime(id) {
@@ -245,11 +267,17 @@
             otRecords = otRecords.filter(r => r.id !== id);
             renderOvertime();
 
-            await fetch(`${workerBaseUrl}/overtime`, {
-                method: 'POST',
-                headers: authHeaders,
-                body: JSON.stringify({ action: 'delete', id: id })
-            });
+            try {
+                const res = await fetch(`${workerBaseUrl}/overtime`, {
+                    method: 'POST',
+                    headers: authHeaders,
+                    body: JSON.stringify({ action: 'delete', id: id })
+                });
+                if (!res.ok) throw new Error();
+            } catch (e) {
+                alert("Failed to delete overtime record.");
+                fetchOvertime();
+            }
         }
 
         window.onload = async () => {
