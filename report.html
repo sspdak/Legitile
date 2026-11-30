@@ -35,7 +35,7 @@
                 <div class="flex flex-col md:flex-row gap-3 w-full mb-3">
                     <div class="flex items-center gap-2 md:w-56">
                         <select id="reportBiennium" class="bg-gray-50 border-2 border-gray-200 text-gray-800 font-black uppercase text-[10px] rounded-lg px-4 py-3 outline-none focus:border-[#002e5d] transition cursor-pointer flex-1">
-                            <option value="2025-26">Loading...</option>
+                            <option value="2027-28">Loading...</option>
                         </select>
                         <button onclick="addNewSession()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-black text-lg h-full px-4 rounded-lg transition shadow-sm" title="Add a historical session">+</button>
                     </div>
@@ -108,11 +108,26 @@
     let currentReportData = [];
     let isCollisionView = false;
 
+    function escapeHtml(str) {
+        return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    function escapeRegExp(str) {
+        return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
     async function loadSidebar() {
         try {
             const response = await fetch('sidebar.html');
             if (response.ok) {
                 document.getElementById('sidebar-container').innerHTML = await response.text();
+                const emailEl = document.getElementById('userEmailDisplay');
+                if (emailEl) emailEl.innerText = localStorage.getItem('user_email') || 'Staff';
                 const path = window.location.pathname;
                 document.querySelectorAll('.nav-item').forEach(item => {
                     if (path.includes(item.getAttribute('href'))) {
@@ -168,16 +183,21 @@
             const res = await fetch(`${searchApiUrl}/get-bienniums`);
             const sessions = await res.json();
             if (Array.isArray(sessions) && sessions.length > 0) {
-                dropdown.innerHTML = sessions.map(s => `<option value="${s}">${s} Session</option>`).join('');
+                dropdown.innerHTML = sessions.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)} Session</option>`).join('');
+            } else {
+                dropdown.innerHTML = '<option value="2027-28">2027-28 Session</option><option value="2025-26">2025-26 Session</option>';
             }
-        } catch (e) { console.error("Failed to load sessions:", e); }
+        } catch (e) { 
+            dropdown.innerHTML = '<option value="2027-28">2027-28 Session</option><option value="2025-26">2025-26 Session</option>';
+            console.error("Failed to load sessions:", e); 
+        }
     }
 
     async function addNewSession() {
-        const newSession = prompt("Enter the biennium to track (e.g., 2019-20, 2021-22):");
+        const newSession = prompt("Enter the biennium to track (e.g., 2019-20, 2021-22, 2027-28):");
         if (!newSession) return;
         if (!/^\d{4}-\d{2}$/.test(newSession.trim())) {
-            alert("Invalid format. Please use YYYY-YY (e.g., 2019-20).");
+            alert("Invalid format. Please use YYYY-YY (e.g., 2027-28).");
             return;
         }
         const sessionClean = newSession.trim();
@@ -193,7 +213,8 @@
             });
             const data = await res.json();
             if (data.success) {
-                alert(`Successfully queued ${data.total_files_queued} files for the ${sessionClean} session.`);
+                const count = data.total_files_queued ?? data.total_files_scanned ?? 0;
+                alert(`Successfully queued ${count} files for the ${sessionClean} session.`);
                 await loadBienniums(); 
                 document.getElementById('reportBiennium').value = sessionClean; 
             } else { alert(`Error: ${data.error}`); }
@@ -293,23 +314,36 @@
         return 1;
     }
 
-    function extractLocation(fullText, phrase) {
+    function extractLocation(item, phrase) {
+        // Support server-extracted section + snippet if returned by worker
+        if (item.section && item.match_snippet) {
+            const safeSnippet = escapeHtml(item.match_snippet);
+            const regex = new RegExp(`(${escapeRegExp(escapeHtml(phrase))})`, "gi");
+            const highlighted = safeSnippet.replace(regex, '<mark class="bg-yellow-200 font-bold px-1 rounded">$1</mark>');
+            return { section: item.section, snippet: highlighted, rawSnippet: item.match_snippet };
+        }
+
+        const fullText = item.full_text || "";
         const lowerText = fullText.toLowerCase();
         const lowerPhrase = phrase.toLowerCase();
         const index = lowerText.indexOf(lowerPhrase);
-        if (index === -1) return { section: "Not Found", snippet: "" };
+        if (index === -1) return { section: "Not Found", snippet: "", rawSnippet: "" };
+
         const textBefore = fullText.substring(0, index);
         const sectionRegex = /(?:NEW SECTION\.\s*)?(?:Sec\.|Section)\s*\d+/gi;
         const matches = [...textBefore.matchAll(sectionRegex)];
         const section = matches.length > 0 ? matches[matches.length - 1][0] : "Intro/Preamble";
+
         const start = Math.max(0, index - 60);
         const end = Math.min(fullText.length, index + phrase.length + 55);
-        let snippet = fullText.substring(start, end).replace(/\n/g, ' ').trim();
-        if (start > 0) snippet = "..." + snippet;
-        if (end < fullText.length) snippet = snippet + "...";
-        const regex = new RegExp(`(${phrase})`, "gi");
-        const highlightedSnippet = snippet.replace(regex, '<mark class="bg-yellow-200 font-bold px-1 rounded">$1</mark>');
-        return { section, snippet: highlightedSnippet, rawSnippet: snippet };
+        let rawSnippet = fullText.substring(start, end).replace(/\n/g, ' ').trim();
+        if (start > 0) rawSnippet = "..." + rawSnippet;
+        if (end < fullText.length) rawSnippet = rawSnippet + "...";
+
+        const safeSnippet = escapeHtml(rawSnippet);
+        const regex = new RegExp(`(${escapeRegExp(escapeHtml(phrase))})`, "gi");
+        const highlightedSnippet = safeSnippet.replace(regex, '<mark class="bg-yellow-200 font-bold px-1 rounded">$1</mark>');
+        return { section, snippet: highlightedSnippet, rawSnippet };
     }
 
     async function fetchBillDetails(billNumber, biennium) {
@@ -367,224 +401,4 @@
             } else {
                 const year = biennium.split('-')[0];
                 collisionGrid.innerHTML = data.map(item => {
-                    const billLinks = item.bill_list.split(',').map(b => b.trim()).map(billNum => {
-                        const numericBill = billNum.replace(/\D/g, '');
-                        return `<a href="https://app.leg.wa.gov/billsummary/?BillNumber=${numericBill}&Year=${year}&Initiative=false" target="_blank" class="inline-block bg-gray-100 hover:bg-blue-50 text-gray-700 hover:text-blue-700 font-black text-xs px-2 py-1 rounded border border-gray-200 hover:border-blue-200 transition mb-1 mr-1">${billNum}</a>`;
-                    }).join('');
-
-                    return `
-                    <tr class="hover:bg-gray-50 transition border-b border-gray-100 last:border-0">
-                        <td class="p-4 font-black text-gray-800 align-top pt-5">RCW ${item.rcw_number}</td>
-                        <td class="p-4 align-top pt-5 text-center">
-                            <span class="bg-red-50 text-red-600 font-black px-2 py-1 rounded border border-red-200 text-xs">${item.colliding_bills}</span>
-                        </td>
-                        <td class="p-4 align-top pt-5">
-                            <div class="flex flex-wrap">${billLinks}</div>
-                        </td>
-                    </tr>`;
-                }).join('');
-                
-                statsDiv.innerHTML = `Found <span class="text-orange-600 font-black">${data.length}</span> contested RCWs with multiple active bills trying to amend them.`;
-                statsDiv.classList.remove('hidden');
-            }
-        } catch (e) {
-            collisionGrid.innerHTML = `<tr><td colspan="3" class="p-8 text-center text-red-500 font-bold">Error: ${e.message}</td></tr>`;
-        }
-
-        collisionBtn.innerText = "Detect Collisions";
-        collisionBtn.disabled = false;
-    }
-
-    async function generateReport() {
-        toggleViewMode('phrase');
-        const rawQuery = document.getElementById('reportInput').value.trim();
-        const biennium = document.getElementById('reportBiennium').value;
-        const reportGrid = document.getElementById('reportGrid');
-        const generateBtn = document.getElementById('generateBtn');
-        const exportBtn = document.getElementById('exportBtn');
-        const statsDiv = document.getElementById('reportStats');
-
-        if (!rawQuery) return;
-        const phrases = rawQuery.split(',').map(p => p.trim()).filter(p => p.length > 0);
-
-        generateBtn.innerText = "Processing...";
-        generateBtn.disabled = true;
-        exportBtn.classList.add('hidden');
-        statsDiv.classList.add('hidden');
-        reportGrid.innerHTML = '<tr><td colspan="7" class="p-8 text-center text-blue-500 font-bold animate-pulse">Scanning database and rolling up history...</td></tr>';
-        
-        currentReportData = [];
-        let groupedBills = {};
-        let allDatabaseUrls = {};
-        let totalBillsSearched = "all";
-
-        try {
-            const urlRes = await fetch(`${searchApiUrl}/all-urls?biennium=${encodeURIComponent(biennium)}`);
-            if (urlRes.ok) allDatabaseUrls = await urlRes.json();
-            totalBillsSearched = Object.keys(allDatabaseUrls).length.toLocaleString();
-
-            for (const phrase of phrases) {
-                const res = await fetch(`${searchApiUrl}/generate-report?q=${encodeURIComponent(phrase)}&biennium=${encodeURIComponent(biennium)}`);
-                const data = await res.json();
-                if (data.error) throw new Error(data.error);
-                
-                if (data.length > 0) {
-                    for (const item of data) {
-                        if (!groupedBills[item.bill_number]) {
-                            groupedBills[item.bill_number] = {
-                                bill_number: item.bill_number,
-                                phrase: phrase,
-                                stagesFound: new Set(),
-                                highestRankFound: 0,
-                                latestSnippet: null,
-                                latestRawSnippet: null,
-                                latestLocation: null
-                            };
-                        }
-                        const stage = getBillStage(item.url);
-                        const rank = getStageRank(item.url);
-                        groupedBills[item.bill_number].stagesFound.add(stage);
-                        if (rank >= groupedBills[item.bill_number].highestRankFound) {
-                            groupedBills[item.bill_number].highestRankFound = rank;
-                            const locInfo = extractLocation(item.full_text, phrase);
-                            groupedBills[item.bill_number].latestSnippet = locInfo.snippet;
-                            groupedBills[item.bill_number].latestRawSnippet = locInfo.rawSnippet;
-                            groupedBills[item.bill_number].latestLocation = locInfo.section;
-                        }
-                    }
-                }
-            }
-
-            const uniqueBillNumbers = Object.keys(groupedBills);
-            if (uniqueBillNumbers.length === 0) {
-                reportGrid.innerHTML = '<tr><td colspan="7" class="p-8 text-center text-gray-500 font-bold">No bills contain the requested phrases.</td></tr>';
-            } else {
-                for (const billNum of uniqueBillNumbers) {
-                    const rollup = groupedBills[billNum];
-                    const details = await fetchBillDetails(billNum, biennium);
-                    let maxOverallRank = 0;
-                    let currentForm = "Introduced";
-                    if (allDatabaseUrls[billNum]) {
-                        allDatabaseUrls[billNum].forEach(url => {
-                            const rank = getStageRank(url);
-                            if (rank >= maxOverallRank) {
-                                maxOverallRank = rank;
-                                currentForm = getBillStage(url);
-                            }
-                        });
-                    }
-                    const isRemoved = maxOverallRank > rollup.highestRankFound;
-                    const matchStatusText = isRemoved ? "Removed" : "Active";
-                    const matchStatusBadge = isRemoved 
-                        ? `<span class="bg-orange-50 text-orange-700 text-[10px] font-black uppercase px-2 py-1 rounded border border-orange-200 whitespace-nowrap">🟠 Removed</span>`
-                        : `<span class="bg-green-50 text-green-700 text-[10px] font-black uppercase px-2 py-1 rounded border border-green-200 whitespace-nowrap">🟢 Active Match</span>`;
-
-                    const stageString = Array.from(rollup.stagesFound).join(', ');
-                    const year = biennium.split('-')[0];
-                    const summaryUrl = `https://app.leg.wa.gov/billsummary/?BillNumber=${billNum.replace(/\D/g, '')}&Year=${year}&Initiative=false`;
-
-                    currentReportData.push({
-                        bill_number: billNum,
-                        summaryUrl: summaryUrl,
-                        title: details.title,
-                        matchStatusText: matchStatusText,
-                        matchStatusBadge: matchStatusBadge,
-                        stagesFound: stageString,
-                        currentForm: currentForm,
-                        section: rollup.latestLocation,
-                        snippet: rollup.latestRawSnippet,          
-                        highlightedSnippet: rollup.latestSnippet,  
-                        sponsor: details.sponsor,
-                        status: details.status,
-                        introDate: details.introDate,
-                        lastUpdated: details.lastUpdated
-                    });
-                }
-
-                currentReportData.sort((a, b) => parseInt(a.bill_number.replace(/\D/g, '')) - parseInt(b.bill_number.replace(/\D/g, '')));
-                statsDiv.innerHTML = `Searched <strong>${totalBillsSearched}</strong> total bills. Found <span class="text-[#002e5d] font-black">${currentReportData.length}</span> matching bills.`;
-                statsDiv.classList.remove('hidden');
-
-                reportGrid.innerHTML = currentReportData.map(item => `
-                    <tr class="hover:bg-gray-50 transition border-b border-gray-100 last:border-0">
-                        <td class="p-4 font-black text-[#002e5d] whitespace-nowrap align-top pt-5"><a href="${item.summaryUrl}" target="_blank" class="hover:underline hover:text-blue-700 cursor-pointer text-base">${item.bill_number}</a></td>
-                        <td class="p-4 align-top">
-                            <div class="text-xs font-bold text-gray-800 line-clamp-2 mb-2">${item.title}</div>
-                            <div class="flex flex-wrap gap-2 text-[10px] font-bold text-gray-500">
-                                <span class="bg-gray-100 px-2 py-0.5 rounded text-gray-700 border border-gray-200">${item.status}</span>
-                                <span>Sponsor: ${item.sponsor}</span>
-                            </div>
-                        </td>
-                        <td class="p-4 align-top pt-5">${item.matchStatusBadge}</td>
-                        <td class="p-4 align-top pt-4">
-                            <div class="text-[10px] font-black uppercase tracking-wider mb-1"><span class="text-gray-400">Introduced:</span> <br><span class="text-gray-700">${item.introDate}</span></div>
-                            <div class="text-[10px] font-black uppercase tracking-wider mt-2 pt-2 border-t border-gray-200"><span class="text-gray-400">Updated:</span> <br><span class="text-gray-700">${item.lastUpdated}</span></div>
-                        </td>
-                        <td class="p-4 align-top pt-4">
-                            <div class="text-[10px] font-black uppercase text-gray-800 tracking-wider mb-1"><span class="text-gray-400">Found In:</span> <br>${item.stagesFound}</div>
-                            <div class="text-[10px] font-black uppercase tracking-wider mt-2 pt-2 border-t border-gray-200"><span class="text-gray-400">Current Form:</span> <br><span class="text-[#002e5d]">${item.currentForm}</span></div>
-                        </td>
-                        <td class="p-4 text-xs font-bold text-gray-600 bg-gray-50 border-r border-gray-200 align-top pt-5">${item.section}</td>
-                        <td class="p-4 text-xs text-gray-600 italic leading-relaxed align-top">${item.highlightedSnippet}</td>
-                    </tr>`).join('');
-                exportBtn.classList.remove('hidden');
-            }
-        } catch (e) { reportGrid.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-red-500 font-bold">Error: ${e.message}</td></tr>`; }
-        generateBtn.innerText = "Generate"; generateBtn.disabled = false;
-    }
-
-    function exportToCSV() {
-        if (currentReportData.length === 0) return;
-        
-        const headers = [
-            "Bill Number", 
-            "Sponsor", 
-            "Title", 
-            "Introduced", 
-            "Last Updated", 
-            "Current WSL Status", 
-            "Current Bill Form", 
-            "Found in Stage", 
-            "Match Status", 
-            "Location", 
-            "Context Snippet"
-        ];
-        
-        const rows = currentReportData.map(row => {
-            const numericBill = row.bill_number.replace(/\D/g, '');
-            
-            return [
-                `"=HYPERLINK(""${row.summaryUrl}"", ${numericBill})"`,
-                `"${row.sponsor}"`,
-                `"${row.title.replace(/"/g, '""')}"`,
-                `"${row.introDate}"`,
-                `"${row.lastUpdated}"`,
-                `"${row.status}"`,
-                `"${row.currentForm}"`,
-                `"${row.stagesFound}"`,
-                `"${row.matchStatusText}"`,
-                `"${row.section}"`,
-                `"${row.snippet.replace(/"/g, '""')}"`
-            ];
-        });
-        
-        const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.map(e => e.join(",")).join("\n");
-        const link = document.createElement("a");
-        link.setAttribute("href", encodeURI(csvContent));
-        link.setAttribute("download", "legitile_phrase_report.csv");
-        document.body.appendChild(link); 
-        link.click(); 
-        document.body.removeChild(link);
-    }
-</script>
-<script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js')
-                    .then(reg => console.log('Service Worker registered'))
-                    .catch(err => console.log('Service Worker registration failed: ', err));
-            });
-        }
-    </script>
-</body>
-</html>
+                    const billLinks = item.bill_
