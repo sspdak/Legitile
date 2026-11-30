@@ -1,45 +1,64 @@
-const CACHE_NAME = 'legitile-cache-v1';
+const CACHE_NAME = 'legitile-cache-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
+  '/home.html',
+  '/dash.html',
   '/tracker.html',
+  '/search.html',
+  '/report.html',
   '/overtime.html',
+  '/linter.html',
   '/sidebar.html',
+  '/app.js',
   '/manifest.json'
-  // Add any local CSS or JS files here if you aren't using CDNs
 ];
 
-// Install Event - Cache the app shell
+// 1. Install Event: Pre-cache app shell and activate immediately
 self.addEventListener('install', event => {
+  self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS_TO_CACHE))
   );
 });
 
-// Fetch Event - Serve from cache first, then network fallback
+// 2. Activate Event: Delete outdated caches (like legitile-cache-v1) and take control
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys().then(keys =>
+      Promise.all(
+        keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+// 3. Fetch Event: Network-only for APIs, Network-first for HTML/JS so GitHub updates appear immediately
 self.addEventListener('fetch', event => {
-  // We only want to cache the static UI, NOT your live API calls
-  if (event.request.url.includes('.workers.dev') || event.request.url.includes('wslwebservices')) {
-      return; 
+  if (
+    event.request.method !== 'GET' ||
+    event.request.url.includes('.workers.dev') ||
+    event.request.url.includes('wslwebservices')
+  ) {
+    return;
   }
 
   event.respondWith(
-    caches.match(event.request).then(response => {
-      // 1. Return the cached file if we have it
-      if (response) {
-        return response;
-      }
-      
-      // 2. If it's not in cache, try the network. 
-      // 3. Catch the error if the network is asleep/offline when resuming the app
-      return fetch(event.request).catch(() => {
-          // If the network fails and it was a page navigation, safely fallback to the dashboard
+    fetch(event.request)
+      .then(networkResponse => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
+        }
+        return networkResponse;
+      })
+      .catch(() => {
+        return caches.match(event.request).then(cachedResponse => {
+          if (cachedResponse) return cachedResponse;
           if (event.request.mode === 'navigate') {
-              return caches.match('/home.html');
+            return caches.match('/home.html');
           }
-      });
-    })
+        });
+      })
   );
 });
