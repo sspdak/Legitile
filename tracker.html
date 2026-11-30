@@ -231,12 +231,40 @@
     let currentStatus = 'All';
     let currentSort = 'priority';
     
-    // Search
     let currentSearchQuery = '';
     function setSearchQuery(val) { currentSearchQuery = val.toLowerCase(); renderGrid(); }
 
     let undoTimeout;
     let pendingUndoAction = null;
+
+    function getDefaultBiennium() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth();
+        if (year % 2 === 1) return `${year}-${String((year + 1) % 100).padStart(2, '0')}`;
+        if (month === 11) {
+            const nextOdd = year + 1;
+            return `${nextOdd}-${String((nextOdd + 1) % 100).padStart(2, '0')}`;
+        }
+        return `${year - 1}-${String(year % 100).padStart(2, '0')}`;
+    }
+
+    function getSafeBiennium() {
+        return currentBiennium || getDefaultBiennium();
+    }
+
+    function parseBillDigit(str) {
+        if (!str) return '';
+        const matches = String(str).match(/\d{4}/g);
+        if (matches) {
+            const nonYear = matches.find(n => {
+                const num = parseInt(n, 10);
+                return num < 2020 || num > 2040;
+            });
+            return nonYear || matches[0];
+        }
+        return String(str).replace(/\D/g, '');
+    }
 
     const committeeColors = {
         "Agriculture & Natural Resources": "#15803d", "Appropriations": "#047857", 
@@ -287,22 +315,18 @@
     }
 
     function hideAllModals() {
-        // Updated to include editDraftForm
         ['draftForm', 'existingForm', 'promoteForm', 'trashForm', 'sessionForm', 'editDraftForm'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.style.setProperty('display', 'none', 'important');
         });
     }
 
-    // Modal logic for Editing Drafts
-function openEditDraftModal(id) {
+    function openEditDraftModal(id) {
         const item = workspaceItems.find(i => i.id === id);
         if (!item) return;
         
-        // Clear the form FIRST
         showScreen('editDraftForm');
         
-        // THEN populate the data
         document.getElementById('editDraftId').value = item.id;
         document.getElementById('editDraftTitle').value = item.bill_number || "";
         document.getElementById('editDraftCompanion').value = item.companion || "";
@@ -326,7 +350,6 @@ function openEditDraftModal(id) {
         await syncToServer(item);
     }
 
-    // Biennium Management Functions
     async function fetchBienniums() {
         try {
             const res = await fetch(`${workerBaseUrl}/bienniums`, { headers: authHeaders });
@@ -337,21 +360,21 @@ function openEditDraftModal(id) {
                 `<option value="${b.name}">${b.name} ${b.is_active === 1 ? 'Session' : '(Archived)'}</option>`
             ).join('');
 
-            if (!currentBiennium) {
+            if (!currentBiennium || !availableBienniums.find(b => b.name === currentBiennium)) {
                 let active = availableBienniums.find(b => b.is_active === 1);
-                currentBiennium = active ? active.name : availableBienniums[0].name;
-            } else if (!availableBienniums.find(b => b.name === currentBiennium)) {
-                let active = availableBienniums.find(b => b.is_active === 1);
-                currentBiennium = active ? active.name : availableBienniums[0].name;
+                currentBiennium = active ? active.name : (availableBienniums[0]?.name || getDefaultBiennium());
             }
 
             select.value = currentBiennium;
             updateUIMode();
-        } catch (e) { console.error("Failed to load sessions."); }
+        } catch (e) { 
+            currentBiennium = getDefaultBiennium();
+            console.error("Failed to load sessions."); 
+        }
     }
 
     function updateUIMode() {
-        let bData = availableBienniums.find(b => b.name === currentBiennium);
+        let bData = availableBienniums.find(b => b.name === getSafeBiennium());
         let isArchive = bData ? bData.is_active === 0 : false;
         
         document.getElementById('newDraftBtn').style.display = isArchive ? 'none' : 'flex';
@@ -500,7 +523,8 @@ function openEditDraftModal(id) {
 
     async function loadWorkspace() {
         try {
-            const res = await fetch(`${workerBaseUrl}/my-workspace?biennium=${currentBiennium}&t=${Date.now()}`, { 
+            const activeBiennium = getSafeBiennium();
+            const res = await fetch(`${workerBaseUrl}/my-workspace?biennium=${encodeURIComponent(activeBiennium)}&t=${Date.now()}`, { 
                 headers: authHeaders, 
                 cache: "no-store" 
             });
@@ -527,7 +551,7 @@ function openEditDraftModal(id) {
         return DEFAULT_TASKS[stage] || DEFAULT_TASKS["Default"];
     }
 
-   function renderGrid() {
+    function renderGrid() {
         const liveGrid = document.getElementById('workspaceGrid');
         const draftGrid = document.getElementById('draftsGrid');
         const deadGrid = document.getElementById('deadGrid');
@@ -536,7 +560,8 @@ function openEditDraftModal(id) {
         let processedIds = new Set();
         let liveCount = 0; let draftCount = 0; let deadCount = 0;
         
-        let bData = availableBienniums.find(b => b.name === currentBiennium);
+        const activeBiennium = getSafeBiennium();
+        let bData = availableBienniums.find(b => b.name === activeBiennium);
         let isArchive = bData ? bData.is_active === 0 : false;
 
         let filteredItems = workspaceItems.filter(item => {
@@ -562,13 +587,6 @@ function openEditDraftModal(id) {
         });
 
         if (currentSort === 'alpha') filteredItems.sort((a, b) => (a.bill_number || "").localeCompare(b.bill_number || ""));
-
-        const parseBillDigit = (str) => {
-            if (!str) return '';
-            const matches = String(str).match(/\d{4}/g);
-            if (matches) return matches.filter(n => n !== "2025" && n !== "2026" && n !== "2027" && n !== "2028")[0] || matches[0];
-            return String(str).replace(/\D/g, '');
-        };
 
         const extractNumbers = (str) => {
             if (!str || String(str).toLowerCase() === 'none') return [];
@@ -617,8 +635,6 @@ function openEditDraftModal(id) {
             if (isActiveItemDead) borderColor = '#64748b'; 
 
             let companionUI = '';
-            let compBillStrRaw = activeItem.companion ? activeItem.companion.split(',')[0].trim() : "";
-            
             if (group.length > 1) {
                 companionUI = `<div class="flex bg-gray-100 rounded-lg p-0.5 mt-1 border border-gray-200 w-fit">
                     ${group.map(g => {
@@ -630,8 +646,6 @@ function openEditDraftModal(id) {
                         return `<button onclick="switchTab(event, ${baseId}, ${g.id})" class="px-3 py-1 text-[10px] font-black uppercase rounded-md transition-all ${textStyle}">${g.bill_number}</button>`;
                     }).join('')}
                 </div>`;
-            } else if (compBillStrRaw && compBillStrRaw !== "None" && !isArchive) {
-                // Not displaying single-link logic directly inside this version
             }
 
             let stageForTasks = isDraft ? "Draft" : internalStatus;
@@ -699,8 +713,6 @@ function openEditDraftModal(id) {
             `;
 
             let promoteBtn = (isDraft && !isArchive) ? `<button onclick="openPromoteModal(${activeItem.id})" class="text-[10px] font-black uppercase text-green-600 hover:text-green-800 bg-green-50 hover:bg-green-100 px-4 py-2 rounded transition border border-green-200">Promote to Bill</button>` : '';
-
-            // UPDATED: Added Edit Button logic
             let editBtn = (isDraft && !isArchive) ? `<button onclick="openEditDraftModal(${activeItem.id}); event.stopPropagation();" class="text-[10px] font-black uppercase text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded transition border border-blue-200">Edit Details</button>` : '';
 
             let deadToggleBtn = '';
@@ -710,7 +722,6 @@ function openEditDraftModal(id) {
                     : `<button onclick="updateDB(${activeItem.id}, 'tracking_status', 'Dead'); event.stopPropagation();" class="text-[10px] font-black uppercase text-gray-500 hover:text-gray-800 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded transition border border-gray-200">Mark Dead</button>`;
             }
 
-            // UPDATED: Added ${editBtn} to controlsHtml
             let controlsHtml = isArchive ? '' : `
                 <div class="flex justify-between items-center mt-6 pt-4 border-t border-gray-200">
                     <span class="text-[9px] font-black uppercase tracking-widest text-gray-400">Workspace Controls</span>
@@ -727,12 +738,12 @@ function openEditDraftModal(id) {
                 : `<select onchange="updateDB(${activeItem.id}, 'committee', this.value); event.stopPropagation();" onclick="event.stopPropagation()" class="w-full text-[9px] font-black uppercase tracking-widest rounded px-1.5 py-1.5 outline-none cursor-pointer transition appearance-none text-center shadow-sm border" style="background-color: ${commColor}1A; color: ${commColor}; border-color: ${commColor}40;">${commOptions}</select>`;
 
             let justNumber = activeItem.bill_number ? activeItem.bill_number.replace(/\D/g, '') : '';
-            let dynamicYear = currentBiennium.split('-')[0];
+            let dynamicYear = activeBiennium.split('-')[0];
             let billLink = isDraft ? '#' : `https://app.leg.wa.gov/billsummary/?BillNumber=${justNumber}&Year=${dynamicYear}&Initiative=false`;
             
             let billTitleHtml = isDraft 
                 ? `<span class="text-xl font-black text-gray-800 leading-tight block">${activeItem.bill_number}</span>`
-                : `<a href="${billLink}" target="_blank" onclick="event.stopPropagation()" class="text-xl font-black text-[#002e5d] hover:text-blue-700 leading-tight block no-underline" title="View official bill page">${activeItem.bill_number}</a>`;
+                : `<a href="${billLink}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-xl font-black text-[#002e5d] hover:text-blue-700 leading-tight block no-underline" title="View official bill page">${activeItem.bill_number}</a>`;
 
             let cardHtml = `
                 <div class="relative bg-white rounded-xl shadow-md border border-gray-100 overflow-hidden ${visualModifier}" style="border-left: 5px solid ${borderColor};">
@@ -867,7 +878,7 @@ function openEditDraftModal(id) {
                 <div class="flex items-center justify-between bg-gray-50 p-4 rounded-lg border border-gray-200 shadow-sm">
                     <div>
                         <div class="text-sm font-black text-gray-800">${item.bill_number}</div>
-                        <div class="text-xs font-bold text-gray-500">${item.type === 'draft' ? 'Draft' : 'Tracked Bill'} • ${item.committee || 'No Comm'}</div>
+                        <div class="text-xs font-bold text-gray-500">${item.type === 'draft' ? 'Draft' : 'Tracked Bill'} • ${item.biennium || '2025-26'} • ${item.committee || 'No Comm'}</div>
                     </div>
                     <button onclick="restoreBill(${item.id})" class="bg-blue-100 hover:bg-blue-200 text-blue-700 text-[10px] font-black uppercase px-4 py-2 rounded transition">Restore</button>
                 </div>
@@ -943,7 +954,7 @@ function openEditDraftModal(id) {
         const payload = {
             billNumber: title, shortDesc: blurb, status: "Draft", tracking_status: "Introduced",
             sponsor: "Self", companion: companion, committee: committee || "Unknown", type: "draft",
-            biennium: currentBiennium
+            biennium: getSafeBiennium()
         };
 
         try {
@@ -969,14 +980,14 @@ function openEditDraftModal(id) {
         statusDiv.classList.remove('hidden');
         statusDiv.innerText = "Checking WSL API for data...";
 
-        const fourDigitMatches = rawBill.match(/\d{4}/g);
-        let bill = fourDigitMatches ? (fourDigitMatches.filter(n => n !== "2025" && n !== "2026")[0] || fourDigitMatches[0]) : rawBill.replace(/\D/g, '');
+        const activeBiennium = getSafeBiennium();
+        const bill = parseBillDigit(rawBill);
 
         let fetchedCompanion = "", fetchedDesc = "", fetchedSponsor = "", fetchedStatus = "Introduced";
 
         if (bill) {
             try {
-                const res = await fetch(`${workerBaseUrl}/fetch-bill?bill=${bill}&biennium=${currentBiennium}`, { headers: authHeaders });
+                const res = await fetch(`${workerBaseUrl}/fetch-bill?bill=${bill}&biennium=${encodeURIComponent(activeBiennium)}`, { headers: authHeaders });
                 const xmlText = await res.text();
                 const xmlDoc = new DOMParser().parseFromString(xmlText, "text/xml");
                 
@@ -1008,7 +1019,7 @@ function openEditDraftModal(id) {
             committee: oldItem.committee || "Unknown", type: 'live', live_notes: oldItem.live_notes || "",
             task_progress: JSON.stringify(oldItem.task_progress || {}), custom_tasks: JSON.stringify(oldItem.custom_tasks || []),
             hearing_date: oldItem.hearing_date || "", exec_date: oldItem.exec_date || "", amendments: JSON.stringify(oldItem.amendments || []),
-            biennium: currentBiennium
+            biennium: activeBiennium
         };
 
         try {
@@ -1111,16 +1122,16 @@ function openEditDraftModal(id) {
         const resDiv = document.getElementById('apiResults');
         if (!rawBill) return;
         
-        const fourDigitMatches = rawBill.match(/\d{4}/g);
-        let bill = fourDigitMatches ? (fourDigitMatches.filter(n => n !== "2025" && n !== "2026")[0] || fourDigitMatches[0]) : rawBill.replace(/\D/g, '');
+        const activeBiennium = getSafeBiennium();
+        const bill = parseBillDigit(rawBill);
 
         if (!bill) return resDiv.innerHTML = `<span class="text-orange-500 font-bold text-sm">Invalid bill number.</span>`;
         
         currentBillData = null;
-        resDiv.innerHTML = `<span class="text-blue-500 font-bold text-sm">Querying WSL...</span>`;
+        resDiv.innerHTML = `<span class="text-blue-500 font-bold text-sm">Querying WSL (${activeBiennium})...</span>`;
         
         try {
-            const res = await fetch(`${workerBaseUrl}/fetch-bill?bill=${bill}&biennium=${currentBiennium}`, { headers: authHeaders });
+            const res = await fetch(`${workerBaseUrl}/fetch-bill?bill=${bill}&biennium=${encodeURIComponent(activeBiennium)}`, { headers: authHeaders });
             const xmlText = await res.text();
             const xmlDoc = new DOMParser().parseFromString(xmlText, "text/xml");
             
@@ -1142,11 +1153,6 @@ function openEditDraftModal(id) {
             const sponsor = getTagText("Name") || "None Listed";
             const companions = getTagTexts("Companion");
 
-            let defaultCommittee = "Unknown";
-            if (userProfileCommittees && userProfileCommittees.length === 1) {
-                defaultCommittee = userProfileCommittees[0];
-            }
-
             currentBillData = { billNumber, shortDesc, status: currentStatus, sponsor, companion: companions.join(", ") };
 
             resDiv.innerHTML = `
@@ -1165,6 +1171,7 @@ function openEditDraftModal(id) {
     async function saveToWorkspace() {
         if (!currentBillData) return;
         
+        const activeBiennium = getSafeBiennium();
         let defaultCommittee = "Unknown";
         if (userProfileCommittees && userProfileCommittees.length === 1) {
             defaultCommittee = userProfileCommittees[0];
@@ -1175,7 +1182,7 @@ function openEditDraftModal(id) {
             tracking_status: "Introduced",
             committee: defaultCommittee,
             type: "live",
-            biennium: currentBiennium
+            biennium: activeBiennium
         };
 
         try {
@@ -1184,7 +1191,10 @@ function openEditDraftModal(id) {
                 if (trashRes.ok) {
                     const trashItems = await trashRes.json();
                     const justNum = String(currentBillData.billNumber).replace(/\D/g, '');
-                    const trashedBill = trashItems.find(i => String(i.bill_number).replace(/\D/g, '') === justNum);
+                    const trashedBill = trashItems.find(i => 
+                        String(i.bill_number).replace(/\D/g, '') === justNum &&
+                        (i.biennium || '2025-26') === activeBiennium
+                    );
                     
                     if (trashedBill) {
                         await fetch(`${workerBaseUrl}/restore-bill`, { 
@@ -1203,20 +1213,22 @@ function openEditDraftModal(id) {
                 document.getElementById('apiResults').innerHTML = `<span class="text-green-600 font-bold text-sm">Added!</span>`;
                 document.getElementById('billNum').value = ''; 
                 loadWorkspace(); 
+            } else if (res.status === 409) {
+                document.getElementById('apiResults').innerHTML = `<span class="text-orange-600 font-bold text-sm">Already tracking this bill in ${activeBiennium}.</span>`;
             }
         } catch (e) { alert("Save failed."); }
     }
 </script>
     
 <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js')
-                    .then(reg => console.log('Service Worker registered'))
-                    .catch(err => console.log('Service Worker registration failed: ', err));
-            });
-        }
-    </script>
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js')
+                .then(reg => console.log('Service Worker registered'))
+                .catch(err => console.log('Service Worker registration failed: ', err));
+        });
+    }
+</script>
     
 </body>
 </html>
