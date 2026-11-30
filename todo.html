@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Legitile | Tasks</title>
+    <title>LegiTile | Tasks</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgcng9IjIwIiBmaWxsPSIjMDAyZTVkIi8+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjZmI5MjNjIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjZmZmZmZmIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHRleHQgeD0iNTAiIHk9Ijc1IiBmb250LWZhbWlseT0ic2VyaWYiIGZvbnQtc3R5bGU9Iml0YWxpYyIgZm9udC13ZWlnaHQ9IjkwMCIgZm9udC1zaXplPSI3NSIgZmlsbD0idXJsKCNnKSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+TDwvdGV4dD48L3N2Zz4=">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
@@ -38,7 +38,7 @@
                         <span class="text-xs font-bold text-[#002e5d]" id="scheduleDateLabel"></span>
                     </div>
                     <div class="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50" id="timelineContainer">
-                        </div>
+                    </div>
                 </div>
 
                 <div class="w-full xl:w-1/2 flex flex-col h-[700px] xl:h-full shrink-0">
@@ -83,7 +83,7 @@
                             <span id="completedTileIcon" class="text-[10px] font-bold text-gray-400 transition-transform duration-200">▼</span>
                         </button>
                         <div id="completedTileContent" class="hidden p-4 overflow-y-auto max-h-[300px] bg-gray-50/50 space-y-3 border-t border-gray-100">
-                            </div>
+                        </div>
                     </div>
 
                 </div>
@@ -103,7 +103,23 @@
         
         let tasks = [];
         let sortables = [];
-        let expandedTasks = new Set(); // Tracks which tasks have their subtasks expanded
+        let expandedTasks = new Set();
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function getLocalDateStr(date = new Date()) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
 
         async function loadSidebar() {
             try {
@@ -132,7 +148,7 @@
             document.getElementById('scheduleDateLabel').innerText = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
             timeline.innerHTML = '';
 
-            for(let hour = 7; hour <= 18; hour++) {
+            for (let hour = 7; hour <= 18; hour++) {
                 const displayHour = hour > 12 ? hour - 12 : hour;
                 const ampm = hour >= 12 ? 'PM' : 'AM';
                 const timeStr = `${displayHour} ${ampm}`;
@@ -144,7 +160,7 @@
                             ${timeStr}
                         </div>
                         <div class="flex-1 p-2 time-block-zone space-y-2 bg-white transition-colors" data-time="${timeKey}" id="block-${timeKey}">
-                            </div>
+                        </div>
                     </div>
                 `;
             }
@@ -175,12 +191,12 @@
                 
                 renderTasks();
             } catch (e) {
-                document.getElementById('taskList').innerHTML = `<div class="text-center text-red-500 text-sm font-bold py-10">Error loading tasks: ${e.message}</div>`;
+                document.getElementById('taskList').innerHTML = `<div class="text-center text-red-500 text-sm font-bold py-10">Error loading tasks: ${escapeHtml(e.message)}</div>`;
             }
         }
 
         function toggleSubtaskList(taskId, event) {
-            if(event) event.stopPropagation();
+            if (event) event.stopPropagation();
             if (expandedTasks.has(taskId)) {
                 expandedTasks.delete(taskId);
             } else {
@@ -208,7 +224,7 @@
                 completedContainer.innerHTML = `<div class="text-center text-gray-400 text-xs font-bold italic py-4">No completed tasks yet.</div>`;
             }
 
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = getLocalDateStr();
             let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
             let todaySchedule = schedule[todayStr] || {};
 
@@ -254,30 +270,30 @@
                 let subtaskToggleHtml = '';
                 if (unscheduledSubtasks.length > 0) {
                     subtaskToggleHtml = `
-                        <button onclick="toggleSubtaskList('${task.id}', event)" class="mt-2 text-[10px] font-black uppercase text-gray-500 hover:text-[#002e5d] transition bg-gray-50 hover:bg-gray-100 px-2 py-1 rounded border border-gray-200 flex items-center gap-1 focus:outline-none">
+                        <button onclick="toggleSubtaskList('${escapeHtml(task.id)}', event)" class="mt-2 text-[10px] font-black uppercase text-gray-500 hover:text-[#002e5d] transition bg-gray-50 hover:bg-gray-100 px-2 py-1 rounded border border-gray-200 flex items-center gap-1 focus:outline-none">
                             ${unscheduledSubtasks.length} Subtasks <span class="text-[8px]">${isExpanded ? '▲' : '▼'}</span>
                         </button>
                     `;
                 }
 
-                let subtasksHtml = `<div class="${isExpanded ? 'block' : 'hidden'} space-y-2 mt-3 w-full pl-12 subtask-list-zone min-h-[20px] pb-2" data-parent-id="${task.id}">`;
+                let subtasksHtml = `<div class="${isExpanded ? 'block' : 'hidden'} space-y-2 mt-3 w-full pl-12 subtask-list-zone min-h-[20px] pb-2" data-parent-id="${escapeHtml(task.id)}">`;
                 if (unscheduledSubtasks.length > 0) {
                     subtasksHtml += unscheduledSubtasks.map(sub => `
-                        <div class="flex items-center gap-3 group bg-white border border-gray-100 p-2 rounded shadow-sm" data-id="${sub.id}" data-is-subtask="true" data-parent-id="${task.id}">
+                        <div class="flex items-center gap-3 group bg-white border border-gray-100 p-2 rounded shadow-sm" data-id="${escapeHtml(sub.id)}" data-is-subtask="true" data-parent-id="${escapeHtml(task.id)}">
                             ${sub.completed ? '<div class="w-4 shrink-0"></div>' : '<div class="drag-handle cursor-grab text-gray-300 hover:text-gray-500"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 16 16"><path d="M4 4h2v2H4zm0 5h2v2H4zm0 5h2v2H4zm5-10h2v2H9zm0 5h2v2H9zm0 5h2v2H9z"/></svg></div>'}
-                            <input type="checkbox" ${sub.completed ? 'checked' : ''} onchange="toggleSubtask('${task.id}', '${sub.id}')" class="h-4 w-4 text-[#002e5d] rounded border-gray-300 cursor-pointer">
-                            <span class="text-sm font-bold flex-1 ${sub.completed ? 'text-gray-400 line-through' : 'text-gray-600'}">${sub.text}</span>
-                            <button onclick="deleteSubtask('${task.id}', '${sub.id}')" class="text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition px-2">×</button>
+                            <input type="checkbox" ${sub.completed ? 'checked' : ''} onchange="toggleSubtask('${escapeHtml(task.id)}', '${escapeHtml(sub.id)}')" class="h-4 w-4 text-[#002e5d] rounded border-gray-300 cursor-pointer">
+                            <span class="text-sm font-bold flex-1 ${sub.completed ? 'text-gray-400 line-through' : 'text-gray-600'}">${escapeHtml(sub.text)}</span>
+                            <button onclick="deleteSubtask('${escapeHtml(task.id)}', '${escapeHtml(sub.id)}')" class="text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition px-2">×</button>
                         </div>
                     `).join('');
                 }
                 subtasksHtml += `</div>`;
 
                 const subtaskInputHtml = `
-                    <div id="subtaskInputContainer_${task.id}" class="hidden pl-12 mt-1 pt-3 border-t border-gray-100 w-full">
+                    <div id="subtaskInputContainer_${escapeHtml(task.id)}" class="hidden pl-12 mt-1 pt-3 border-t border-gray-100 w-full">
                         <div class="flex gap-2 w-full">
-                            <input type="text" id="subtaskInput_${task.id}" placeholder="Add subtask..." class="text-xs font-bold text-gray-600 p-2 border border-gray-200 rounded flex-1 outline-none focus:border-[#002e5d]" onkeypress="if(event.key === 'Enter') addSubtask('${task.id}')">
-                            <button onclick="addSubtask('${task.id}')" class="bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-600 px-4 py-1.5 rounded text-[10px] uppercase font-black transition outline-none">Add</button>
+                            <input type="text" id="subtaskInput_${escapeHtml(task.id)}" placeholder="Add subtask..." class="text-xs font-bold text-gray-600 p-2 border border-gray-200 rounded flex-1 outline-none focus:border-[#002e5d]" onkeypress="if(event.key === 'Enter') addSubtask('${escapeHtml(task.id)}')">
+                            <button onclick="addSubtask('${escapeHtml(task.id)}')" class="bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-600 px-4 py-1.5 rounded text-[10px] uppercase font-black transition outline-none">Add</button>
                         </div>
                     </div>
                 `;
@@ -295,24 +311,24 @@
                             <input 
                                 type="checkbox" 
                                 ${isCompleted ? 'checked' : ''} 
-                                onchange="toggleTask('${task.id}', ${isCompleted})" 
+                                onchange="toggleTask('${escapeHtml(task.id)}', ${isCompleted})" 
                                 class="mt-1.5 w-5 h-5 text-[#002e5d] bg-gray-100 border-gray-300 rounded cursor-pointer transition shrink-0"
                             >
                             <div class="flex-1 pt-0.5">
                                 <div class="font-bold text-[15px] ${textClass}">
-                                    ${task.text} ${dueDateHtml}
+                                    ${escapeHtml(task.text)} ${dueDateHtml}
                                 </div>
                                 <div class="flex items-center gap-3">
-                                    <div class="text-[10px] text-gray-400 font-bold mt-1">Created: ${task.created_at}</div>
+                                    <div class="text-[10px] text-gray-400 font-bold mt-1">Created: ${escapeHtml(task.created_at)}</div>
                                 </div>
                                 ${subtaskToggleHtml}
                             </div>
                         </div>
                         <div class="flex items-center gap-1 ml-4 shrink-0">
-                            <button onclick="toggleSubtaskInput('${task.id}')" class="text-[9px] font-black uppercase text-gray-400 hover:text-[#002e5d] bg-transparent hover:bg-blue-50 transition px-3 py-1.5 rounded border border-transparent hover:border-blue-100 focus:outline-none">
+                            <button onclick="toggleSubtaskInput('${escapeHtml(task.id)}')" class="text-[9px] font-black uppercase text-gray-400 hover:text-[#002e5d] bg-transparent hover:bg-blue-50 transition px-3 py-1.5 rounded border border-transparent hover:border-blue-100 focus:outline-none">
                                 + Subtask
                             </button>
-                            <button onclick="deleteTask('${task.id}')" class="text-gray-300 hover:text-red-500 p-1.5 rounded transition-colors focus:outline-none" title="Delete task">
+                            <button onclick="deleteTask('${escapeHtml(task.id)}')" class="text-gray-300 hover:text-red-500 p-1.5 rounded transition-colors focus:outline-none" title="Delete task">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                             </button>
                         </div>
@@ -340,12 +356,12 @@
                         <div class="drag-handle cursor-grab text-gray-300 hover:text-[#002e5d]">
                             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 16 16"><path d="M4 4h2v2H4zm0 5h2v2H4zm0 5h2v2H4zm5-10h2v2H9zm0 5h2v2H9zm0 5h2v2H9z"/></svg>
                         </div>
-                        <input type="checkbox" onchange="toggleSubtask('${task.id}', '${sub.id}')" class="h-4 w-4 text-[#002e5d] rounded border-gray-300 cursor-pointer">
+                        <input type="checkbox" onchange="toggleSubtask('${escapeHtml(task.id)}', '${escapeHtml(sub.id)}')" class="h-4 w-4 text-[#002e5d] rounded border-gray-300 cursor-pointer">
                         <div class="flex-1 flex flex-col">
-                            <span class="text-[9px] font-black uppercase text-gray-400 tracking-widest leading-none mb-0.5">Subtask of: ${task.text.substring(0,25)}${task.text.length > 25 ? '...' : ''}</span>
-                            <span class="text-sm font-bold text-gray-800 leading-tight">${sub.text}</span>
+                            <span class="text-[9px] font-black uppercase text-gray-400 tracking-widest leading-none mb-0.5">Subtask of: ${escapeHtml(task.text.substring(0,25))}${task.text.length > 25 ? '...' : ''}</span>
+                            <span class="text-sm font-bold text-gray-800 leading-tight">${escapeHtml(sub.text)}</span>
                         </div>
-                        <button onclick="deleteSubtask('${task.id}', '${sub.id}')" class="text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition px-2 focus:outline-none">×</button>
+                        <button onclick="deleteSubtask('${escapeHtml(task.id)}', '${escapeHtml(sub.id)}')" class="text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition px-2 focus:outline-none">×</button>
                     `;
                     document.getElementById(`block-${todaySchedule[sub.id]}`).appendChild(subDiv);
                 });
@@ -369,7 +385,7 @@
                     const id = el.getAttribute('data-id');
                     const isSubtask = el.getAttribute('data-is-subtask') === 'true';
 
-                    const todayStr = new Date().toISOString().split('T')[0];
+                    const todayStr = getLocalDateStr();
                     let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
                     if (!schedule[todayStr]) schedule[todayStr] = {};
 
@@ -438,6 +454,7 @@
             const input = document.getElementById('taskInput');
             const dateInput = document.getElementById('dueDateInput');
             const text = input.value.trim();
+            const dueDate = dateInput.value;
             
             if (!text) return;
             
@@ -448,7 +465,7 @@
             tasks.unshift({
                 id: taskId,
                 text: text,
-                due_date: dateInput.value,
+                due_date: dueDate,
                 created_at: formattedDate,
                 completed: 0,
                 subtasks: []
@@ -462,7 +479,7 @@
             await fetch(`${workerBaseUrl}/todos`, {
                 method: 'POST',
                 headers: authHeaders,
-                body: JSON.stringify({ action: 'add', id: taskId, text: text, dueDate: dateInput.value, createdAt: formattedDate })
+                body: JSON.stringify({ action: 'add', id: taskId, text: text, dueDate: dueDate, createdAt: formattedDate })
             });
         }
 
@@ -474,7 +491,7 @@
                 tasks[taskIndex].completed = newStatus;
                 
                 if (newStatus === 1) {
-                    const todayStr = new Date().toISOString().split('T')[0];
+                    const todayStr = getLocalDateStr();
                     let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
                     if (schedule[todayStr] && schedule[todayStr][id]) {
                         delete schedule[todayStr][id];
@@ -496,7 +513,7 @@
         async function deleteTask(id) {
             tasks = tasks.filter(t => t.id !== id);
             
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = getLocalDateStr();
             let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
             if (schedule[todayStr] && schedule[todayStr][id]) {
                 delete schedule[todayStr][id];
@@ -514,12 +531,10 @@
 
         function toggleSubtaskInput(taskId) {
             const container = document.getElementById(`subtaskInputContainer_${taskId}`);
-            const input = document.getElementById(`subtaskInput_${taskId}`);
             
             if (container.classList.contains('hidden')) {
-                expandedTasks.add(taskId); // Auto-expand the list so they can see the input
-                renderTasks(); // Re-render to show expansion
-                // After re-render, grab the newly unhidden elements to focus
+                expandedTasks.add(taskId);
+                renderTasks();
                 document.getElementById(`subtaskInputContainer_${taskId}`).classList.remove('hidden');
                 document.getElementById(`subtaskInput_${taskId}`).focus();
             } else {
@@ -543,7 +558,7 @@
             
             task.subtasks.sort((a, b) => a.completed - b.completed);
             
-            expandedTasks.add(taskId); // Ensure expanded when adding
+            expandedTasks.add(taskId);
             renderTasks();
             
             const container = document.getElementById(`subtaskInputContainer_${taskId}`);
@@ -559,7 +574,7 @@
             subtask.completed = !subtask.completed;
             
             if (subtask.completed) {
-                const todayStr = new Date().toISOString().split('T')[0];
+                const todayStr = getLocalDateStr();
                 let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
                 if (schedule[todayStr] && schedule[todayStr][subtaskId]) {
                     delete schedule[todayStr][subtaskId];
@@ -568,7 +583,7 @@
             }
 
             task.subtasks.sort((a, b) => a.completed - b.completed);
-            expandedTasks.add(taskId); // Keep it open if they are interacting with it
+            expandedTasks.add(taskId);
             renderTasks();
             await syncSubtasks(taskId);
         }
@@ -577,14 +592,14 @@
             const task = tasks.find(t => t.id === taskId);
             task.subtasks = task.subtasks.filter(s => s.id !== subtaskId);
             
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = getLocalDateStr();
             let schedule = JSON.parse(localStorage.getItem('legitile_schedule') || '{}');
             if (schedule[todayStr] && schedule[todayStr][subtaskId]) {
                 delete schedule[todayStr][subtaskId];
                 localStorage.setItem('legitile_schedule', JSON.stringify(schedule));
             }
 
-            expandedTasks.add(taskId); // Keep list open
+            expandedTasks.add(taskId);
             renderTasks();
             await syncSubtasks(taskId);
         }
